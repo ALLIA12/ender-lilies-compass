@@ -9,7 +9,7 @@ Points you to every item you still need for 100% in ENDER LILIES: Quietus of the
 
 Colours: blue Findings, purple Blight, gold Amulet fragments, green Relics, cyan Chains of Sorcery, pink Priestess' wishes, red elite enemies and bosses, white Stone Tablet fragments.
 
-The list is the game's own: 337 completion items in 168 rooms, checked against the per-room completion counts in the game's data. Progress is read from your save (read-only, never written) plus the game's own "is this cleared" check for the room you're in, so a pickup counts the moment it happens.
+The list is the game's own: 337 completion items in 168 rooms, checked against the per-room completion counts in the game's data. Progress is read from your save (read-only, never written). The game only writes pickups to the save when you leave a room, so the room you're in is watched live: an item counts as taken the moment it reports cleared, switches off, disappears, or the game's own room-completion counter goes up (then it's the missing item Lily is standing at). If the save doesn't confirm a live pickup after you leave, the item comes back.
 
 ## Install
 

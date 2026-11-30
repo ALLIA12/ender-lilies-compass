@@ -23,14 +23,18 @@ local r = DATA.rooms[ROOM]
 
 -- actors of the room, with their level instance as outer chain
 local level = obj({name = "PersistentLevel", outer = obj({name = r.level .. "_GAMEPLAY"})})
-local actors, cleared = {}, {}
+-- MODE picks how the fake game reports a pickup: IsCleared, interactable off, destroyed, or only the room count
+local MODE = MODE or "IsCleared"
+local actors, cleared, room_count = {}, {}, 10
 local function actor(name, y, z)
     local a = obj({name = name, outer = level, loc = {X = 0, Y = y, Z = z}})
     a.K2_GetActorLocation = function() return a.loc end
     a.ClearableComponent = {
         IsClearStatusChecked = function() return true end,
-        IsCleared = function() return cleared[name] == true end,
+        IsCleared = function() return MODE == "IsCleared" and cleared[name] == true end,
     }
+    a.IsInteractableActive = function() return not (MODE == "interactable" and cleared[name]) end
+    a.bHidden = false
     actors[#actors + 1] = a
     return a
 end
@@ -44,6 +48,9 @@ pawn.K2_GetActorLocation = function() return pawn.loc end
 local pc = obj({name = "PC", Pawn = pawn})
 local engine = obj({name = "Engine"})
 engine.GameViewport = {GameInstance = {LocalPlayers = {{PlayerController = pc}}}}
+local manager = obj({name = "ClearedObjectManagerComponent"})
+manager.GetGameMapCompletionActorCount = function() return room_count end
+_G.FName = function(s) return s end
 local loader = obj({name = "WorldLoaderSubsystem"})
 loader.GetCurrentGameMapID = function() return {ToString = function() return ROOM end} end
 
@@ -61,7 +68,7 @@ local map = obj({name = "MapLayout_Widget_C", class = "MapLayout_Widget_C", Widg
 map.IsVisible = function() return true end
 
 local scene = {
-    first = {Engine = engine, WorldLoaderSubsystem = loader},
+    first = {Engine = engine, WorldLoaderSubsystem = loader, ClearedObjectManagerComponent = manager},
     all = {Actor = actors, UserWidget = {splash, hud}, WBP_PlayerUI_C = {hud}, MapLayout_Widget_C = {map}},
     project = function(l) return 1720 + (l.Y - pawn.loc.Y) * 0.25, 720 - (l.Z - pawn.loc.Z) * 0.25 end,
 }
@@ -87,7 +94,16 @@ for _, it in ipairs(r.items) do missing_before[#missing_before + 1] = it.a end
 local first = label and label.text
 local target_actor
 for _, it in ipairs(r.items) do if first and first:find(it.n, 1, true) then target_actor = it.a end end
-if target_actor then cleared[target_actor] = true end
+if target_actor then
+    cleared[target_actor] = true
+    room_count = room_count + 1
+    for _, a in ipairs(actors) do
+        if a.name == target_actor then
+            if MODE == "destroyed" then a.destroyed = true end
+            pawn.loc = {X = 0, Y = a.loc.Y + 20, Z = a.loc.Z}   -- Lily stands on the item she picks up
+        end
+    end
+end
 Mock.tick(10)
 local after = find_text(function(t) return t:find("·") and (t:find("m$") or t:find("Exit")) end)
 
@@ -101,7 +117,10 @@ print("after pickup: " .. tostring(after and after.text))
 check(status ~= nil, "status line shown")
 check(label ~= nil, "arrow label shown")
 check(arrow and arrow.vis == 3, "arrow visible")
-check(after and after.text ~= first, "arrow moved on after pickup (no save write needed)")
+check(after and after.text ~= first, "[" .. MODE .. "] arrow moved on after pickup (no save write needed)")
 check(dots > 50, "map dots drawn: " .. dots)
+local picks = 0
+for _, l in ipairs(Mock.logs) do if l:find("picked up", 1, true) then picks = picks + 1 end end
+check(picks == 1, "exactly one item marked for one pickup (got " .. picks .. ")")
 check(arrow and arrow.slot and #container.children > 0 and container.children[1].children[1] == arrow, "arrow lives in WBP_PlayerUI.PlayerUIContainer")
 if FAILED then os.exit(1) end

@@ -1,14 +1,22 @@
 -- Progress model: which completion items are still missing, where you are, and what to go for next.
 --
--- Rooms you have left are always up to date in the save (the game writes it on every room change).
--- For the room you are in, each item's ClearableComponent:IsCleared() is asked directly, so a pickup
--- counts the moment it happens.
+-- Rooms you have left are up to date in the save (the game writes it on every room change). The
+-- room you are in is watched live, because the save only catches up when you leave. A pickup is
+-- any of these changing while you are in the room:
+--   * ClearableComponent:IsCleared() turns true
+--   * the item's interactable switches off, or the actor is hidden or destroyed
+--   * the game's own completion count for the room goes up (then the missing item nearest to Lily
+--     is the one taken)
+-- Pickups seen this way are provisional: once you leave, the save must confirm them or they return.
 return function(DATA, save, log)
     local St = {rev = 0, room = nil}
-    local session = {}            -- [room][actor] = true: cleared this session, not yet in the save
+    local session = {}            -- [room][actor] = signal name: picked up, not yet in the save
     local progress = nil          -- parsed save
     local live, live_room, scan_tries, scan_at = {}, nil, 0, 0
-    local loader, engine
+    local watch = {}              -- [actor] = signals when first seen in this visit
+    local base_count, last_count = nil, nil
+    local marked_since_count = 0  -- pickups caught by a direct signal since the room count was last read
+    local loader, engine, manager
     local tick = 0
 
     local function valid(o)
@@ -36,7 +44,7 @@ return function(DATA, save, log)
         return nil
     end
 
-    -- Item and exit actors of the current room, found once per room (rooms stream in as level instances).
+    -- Item and exit actors of the current room (rooms stream in as level instances).
     local function scan(room)
         local r = DATA.rooms[room]
         local want = {}
@@ -51,12 +59,19 @@ return function(DATA, save, log)
                 if okl and lv:sub(1, #prefix) == prefix then found[name] = a; n = n + 1 end
             end
         end
-        live, live_room = found, room
+        for name, a in pairs(found) do live[name] = a end
+        live_room = room
         scan_tries, scan_at = scan_tries + 1, tick
         return n
     end
 
     -- ------------------------------------------------------------------ cleared?
+
+    function St.cleared_saved(room, actor)
+        if session[room] and session[room][actor] then return true end
+        local c = progress and progress.cleared[room]
+        return c ~= nil and c[actor] == true
+    end
 
     local function placed_tablets_cleared()
         local n = 0
@@ -68,39 +83,11 @@ return function(DATA, save, log)
         return n
     end
 
-    function St.cleared_saved(room, actor)
-        if session[room] and session[room][actor] then return true end
-        local c = progress and progress.cleared[room]
-        return c ~= nil and c[actor] == true
-    end
-
-    local live_cache = {}         -- per tick: actor -> cleared (current room only)
     function St.is_cleared(room, it)
         if it.a == "*FinalPassiveSpawn" then
             return progress ~= nil and progress.tablets > placed_tablets_cleared()
         end
-        if St.cleared_saved(room, it.a) then return true end
-        if room == St.room and live_room == room then
-            local v = live_cache[it.a]
-            if v ~= nil then return v end
-            v = false
-            local a = live[it.a]
-            if valid(a) then
-                local ok, c = pcall(function()
-                    local comp = a.ClearableComponent
-                    return comp:IsClearStatusChecked() and comp:IsCleared()
-                end)
-                v = ok and c == true
-            end
-            live_cache[it.a] = v
-            if v then
-                session[room] = session[room] or {}
-                session[room][it.a] = true
-                St.rev = St.rev + 1
-            end
-            return v
-        end
-        return false
+        return St.cleared_saved(room, it.a)
     end
 
     function St.missing(room)
@@ -126,13 +113,90 @@ return function(DATA, save, log)
         return got, total, area_left
     end
 
-    -- ------------------------------------------------------------------ what next
+    -- ------------------------------------------------------------------ live pickup detection
+
+    local function signals(a)
+        local s = {valid = valid(a)}
+        if not s.valid then return s end
+        pcall(function() local c = a.ClearableComponent; s.cleared = c:IsClearStatusChecked() and c:IsCleared() end)
+        pcall(function() s.active = a:IsInteractableActive() end)
+        pcall(function() s.hidden = a.bHidden end)
+        return s
+    end
+    local function sig_text(s)
+        return string.format("valid=%s cleared=%s active=%s hidden=%s", tostring(s.valid), tostring(s.cleared),
+            tostring(s.active), tostring(s.hidden))
+    end
+
+    local function room_count(room)
+        if not valid(manager) then manager = FindFirstOf("ClearedObjectManagerComponent") end
+        if not valid(manager) then return nil end
+        local ok, n = pcall(function() return manager:GetGameMapCompletionActorCount(FName(room)) end)
+        if ok and type(n) == "number" then return n end
+        return nil
+    end
+
+    local function mark(room, actor, why)
+        session[room] = session[room] or {}
+        if session[room][actor] then return end
+        session[room][actor] = {why = why, misses = 0}
+        if why ~= "already cleared" and not why:find("room count", 1, true) then marked_since_count = marked_since_count + 1 end
+        St.rev = St.rev + 1
+        log(string.format("picked up %s in %s (%s)", actor, room, why))
+    end
 
     local function loc_of(actor)
         local ok, v = pcall(function() return actor:K2_GetActorLocation() end)
         if ok and v then return {X = v.X, Y = v.Y, Z = v.Z} end
         return nil
     end
+
+    local function watch_room(room)
+        for _, it in ipairs(St.missing(room)) do
+            local a = live[it.a]
+            if a then
+                local s = signals(a)
+                local w = watch[it.a]
+                if not w then
+                    watch[it.a] = s
+                    if s.cleared then mark(room, it.a, "already cleared") end
+                else
+                    if s.cleared and not w.cleared then mark(room, it.a, "IsCleared")
+                    elseif w.valid and not s.valid then mark(room, it.a, "destroyed")
+                    elseif w.active and s.active == false then mark(room, it.a, "interactable off")
+                    elseif w.hidden == false and s.hidden == true then mark(room, it.a, "hidden")
+                    end
+                    if s.valid ~= w.last_valid or s.active ~= w.last_active or s.hidden ~= w.last_hidden or s.cleared ~= w.last_cleared then
+                        if w.last_valid ~= nil then log("signals " .. it.a .. ": " .. sig_text(s)) end
+                        w.last_valid, w.last_active, w.last_hidden, w.last_cleared = s.valid, s.active, s.hidden, s.cleared
+                    end
+                end
+            end
+        end
+        -- the game's completion counter for the room: a rise means something was taken right where Lily is
+        local n = room_count(room)
+        if n then
+            if not base_count then base_count, last_count = n, n end
+            -- only pickups the direct signals did not already account for
+            local extra = (n - last_count) - marked_since_count
+            for _ = 1, extra do
+                local pawn = St.pawn()
+                local p = pawn and loc_of(pawn)
+                local best, best_d
+                for _, it in ipairs(St.missing(room)) do
+                    local l = live[it.a] and valid(live[it.a]) and loc_of(live[it.a])
+                    if l and p then
+                        local d = (l.Y - p.Y) ^ 2 + (l.Z - p.Z) ^ 2
+                        if not best_d or d < best_d then best, best_d = it, d end
+                    end
+                end
+                if best then mark(room, best.a, "room count " .. last_count .. "->" .. n) end
+            end
+            last_count, marked_since_count = n, 0
+        end
+    end
+
+    -- ------------------------------------------------------------------ what next
 
     -- Nearest missing item in this room; otherwise the exit toward the closest room with items left.
     function St.target(pawn)
@@ -150,7 +214,6 @@ return function(DATA, save, log)
             end
         end
         if best then best.dist = math.sqrt(best_d) / 100 return best end
-        -- breadth-first search over room exits
         local prev, queue, head, goal = {[room] = false}, {room}, 1, nil
         while head <= #queue do
             local cur = queue[head]; head = head + 1
@@ -176,37 +239,46 @@ return function(DATA, save, log)
 
     -- ------------------------------------------------------------------ per tick
 
-    function St.update()
-        tick = tick + 1
-        live_cache = {}
-        if tick % 20 == 1 then
-            local ok, data = pcall(save.poll)
-            if ok and data then
-                progress = data
-                -- anything the save now confirms no longer needs the session copy
-                for room, set in pairs(session) do
-                    for actor in pairs(set) do
-                        if data.cleared[room] and data.cleared[room][actor] then set[actor] = nil end
+    local function on_save(data)
+        progress = data
+        for room, set in pairs(session) do
+            for actor, m in pairs(set) do
+                if data.cleared[room] and data.cleared[room][actor] then
+                    set[actor] = nil                                  -- confirmed: the save has it now
+                elseif room ~= St.room then
+                    m.misses = m.misses + 1                           -- left the room and the save disagrees
+                    if m.misses >= 2 then
+                        set[actor] = nil
+                        log(string.format("%s in %s was not confirmed by the save (%s); showing it again", actor, room, m.why))
                     end
                 end
-                St.rev = St.rev + 1
+            end
+        end
+        St.rev = St.rev + 1
+    end
+
+    function St.update()
+        tick = tick + 1
+        if tick % 20 == 1 then
+            local ok, data = pcall(save.poll)
+            if ok and data then on_save(data)
             elseif not ok then log("save read failed: " .. tostring(data)) end
         end
         local room = current_room()
         if room ~= St.room then
-            St.room, scan_tries, live, live_room = room, 0, {}, nil
+            St.room, scan_tries, live, live_room, watch = room, 0, {}, nil, {}
+            base_count, last_count, marked_since_count = nil, nil, 0
             St.rev = St.rev + 1
         end
-        if room then
-            -- scan shortly after arriving, and retry a few times while the room finishes streaming in
-            local expected = #DATA.rooms[room].items + #DATA.rooms[room].exits
-            local have = 0
-            for _, a in pairs(live) do if valid(a) then have = have + 1 end end
-            if (live_room ~= room or have < expected) and scan_tries < 6 and tick - scan_at >= 20 then
-                local n = scan(room)
-                if scan_tries == 1 or n >= expected then log(string.format("%s: found %d/%d actors", room, n, expected)) end
-            end
+        if not room then return end
+        local expected = #DATA.rooms[room].items + #DATA.rooms[room].exits
+        local have = 0
+        for _, a in pairs(live) do if valid(a) then have = have + 1 end end
+        if (live_room ~= room or have < expected) and scan_tries < 6 and tick - scan_at >= 20 then
+            local n = scan(room)
+            if scan_tries == 1 then log(string.format("%s: found %d/%d actors", room, n, expected)) end
         end
+        if live_room == room and progress and tick % 4 == 0 then watch_room(room) end
     end
 
     return St
