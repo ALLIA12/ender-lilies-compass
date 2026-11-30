@@ -47,9 +47,14 @@ engine.GameViewport = {GameInstance = {LocalPlayers = {{PlayerController = pc}}}
 local loader = obj({name = "WorldLoaderSubsystem"})
 loader.GetCurrentGameMapID = function() return {ToString = function() return ROOM end} end
 
-local hud_root = Mock.widget("CanvasPanel")
-local hud = obj({name = "WBP_HUD_C", class = "WBP_HUD_C", WidgetTree = {RootWidget = hud_root}})
+-- the real gameplay HUD: root is an InvalidationBox, the full-screen canvas is PlayerUIContainer
+local container = Mock.widget("CanvasPanel")
+local hud = obj({name = "WBP_PlayerUI_C", class = "WBP_PlayerUI_C", PlayerUIContainer = container,
+                 WidgetTree = {RootWidget = Mock.widget("InvalidationBox")}})
 hud.IsInViewport = function() return true end
+-- decoys the old heuristic latched onto
+local splash = obj({name = "WBP_SplashScreens_C", class = "WBP_SplashScreens_C", WidgetTree = {RootWidget = Mock.widget("CanvasPanel")}})
+splash.IsInViewport = function() return true end
 local map_root = Mock.widget("CanvasPanel")
 local map = obj({name = "MapLayout_Widget_C", class = "MapLayout_Widget_C", WidgetTree = {RootWidget = map_root},
                  full = "MapLayout_Widget_C /Engine/Transient.GameEngine.MainMenu.MapLayout"})
@@ -57,7 +62,7 @@ map.IsVisible = function() return true end
 
 local scene = {
     first = {Engine = engine, WorldLoaderSubsystem = loader},
-    all = {Actor = actors, UserWidget = {hud}, MapLayout_Widget_C = {map}},
+    all = {Actor = actors, UserWidget = {splash, hud}, WBP_PlayerUI_C = {hud}, MapLayout_Widget_C = {map}},
     project = function(l) return 1720 + (l.Y - pawn.loc.Y) * 0.25, 720 - (l.Z - pawn.loc.Z) * 0.25 end,
 }
 Mock.install(scene)
@@ -98,4 +103,5 @@ check(label ~= nil, "arrow label shown")
 check(arrow and arrow.vis == 3, "arrow visible")
 check(after and after.text ~= first, "arrow moved on after pickup (no save write needed)")
 check(dots > 50, "map dots drawn: " .. dots)
+check(arrow and arrow.slot and #container.children > 0 and container.children[1].children[1] == arrow, "arrow lives in WBP_PlayerUI.PlayerUIContainer")
 if FAILED then os.exit(1) end

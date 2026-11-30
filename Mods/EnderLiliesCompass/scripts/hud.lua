@@ -36,27 +36,26 @@ return function(root, DATA, St, log)
     end
     local function rgba(c, a) return {R = c[1], G = c[2], B = c[3], A = a or 1} end
 
-    -- The game's HUD: a user widget in the viewport whose root is a CanvasPanel (prefer "HUD" in the name).
+    -- The game's gameplay HUD is WBP_PlayerUI; its full-screen canvas "PlayerUIContainer" holds the HP
+    -- gauge, heals and minimap, and the game hides it in menus and cutscenes, so the arrow does too.
     local function find_host()
-        local best, best_score, seen = nil, -1, {}
-        for _, uw in ipairs(FindAllOf("UserWidget") or {}) do
-            local ok, inview = pcall(function() return uw:IsInViewport() end)
-            if ok and inview then
-                local okr, rootw = pcall(function() return uw.WidgetTree.RootWidget end)
-                local rclass = okr and valid(rootw) and rootw:GetClass():GetFName():ToString() or "-"
-                local name = uw:GetClass():GetFName():ToString()
-                seen[#seen + 1] = name .. "(" .. rclass .. ")"
-                if rclass == "CanvasPanel" then
-                    local score = (name:lower():find("hud") and 10 or 0) + (name:lower():find("menu") and -5 or 0)
-                    if score > best_score then best, best_score = uw, score end
-                end
+        for _, uw in ipairs(FindAllOf("WBP_PlayerUI_C") or {}) do
+            if not uw:GetFullName():find("Default__", 1, true) then
+                local ok, inview = pcall(function() return uw:IsInViewport() end)
+                local okc, cont = pcall(function() return uw.PlayerUIContainer end)
+                if ok and inview and okc and valid(cont) then return uw, cont end
             end
         end
-        if not logged_hosts and #seen > 0 then
+        if not logged_hosts and St.pawn() then  -- in game but no HUD found: list what is on screen
             logged_hosts = true
-            log("widgets in viewport: " .. table.concat(seen, ", "))
+            local seen = {}
+            for _, uw in ipairs(FindAllOf("UserWidget") or {}) do
+                local ok, inview = pcall(function() return uw:IsInViewport() end)
+                if ok and inview then seen[#seen + 1] = uw:GetClass():GetFName():ToString() end
+            end
+            log("WBP_PlayerUI not found; widgets in viewport: " .. table.concat(seen, ", "))
         end
-        return best
+        return nil
     end
 
     local function new_image(name, size)
@@ -84,9 +83,10 @@ return function(root, DATA, St, log)
     end
 
     local function build()
-        host = find_host()
+        local container
+        host, container = find_host()
         if not host then return false end
-        local rootw = host.WidgetTree.RootWidget
+        local rootw = container
         canvas = StaticConstructObject(class("/Script/UMG.CanvasPanel"), rootw)
         local slot = rootw:AddChild(canvas)
         slot:SetAnchors({Minimum = {X = 0, Y = 0}, Maximum = {X = 1, Y = 1}})
@@ -126,11 +126,19 @@ return function(root, DATA, St, log)
         local out = {}
         local ok, hit = pcall(function() return layout:ProjectWorldLocationToWidgetPosition(pc, l, out, false) end)
         if ok and hit and out.X then return out.X, out.Y end
+        if not H.project_logged then
+            H.project_logged = true
+            log("screen projection failed: " .. tostring(ok and "off screen / no result" or hit))
+        end
         return nil
     end
 
     function H.update(show_all, show_arrow)
         tick = tick + 1
+        if valid(host) and tick % 40 == 0 then  -- back at the title screen the HUD leaves the viewport
+            local ok, inview = pcall(function() return host:IsInViewport() end)
+            if ok and not inview then pcall(H.hide_all) host = nil end
+        end
         if not (valid(host) and valid(canvas)) then
             host, canvas, w = nil, nil, {}
             if tick < next_host_search then return end

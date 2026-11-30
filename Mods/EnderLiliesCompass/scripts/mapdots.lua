@@ -8,7 +8,7 @@ return function(root, DATA, St, COLORS, log)
     local valid = St.valid
     local LAYOUT_CLASS = "/Game/_Zenith/UI/Map/MapLayout/MapLayout_Widget.MapLayout_Widget_C"
     local DOT, MAX_NEW = 13, 40
-    local layouts, classes, textures = {}, {}, {}
+    local layouts, classes, textures, skipped = {}, {}, {}, {}
     local importer
     local tick, dirty = 0, true
 
@@ -105,9 +105,10 @@ return function(root, DATA, St, COLORS, log)
             events.dirty = false
             for _, l in ipairs(FindAllOf("MapLayout_Widget_C") or {}) do
                 local key = l:GetFullName()
-                if not layouts[key] and not key:find("Default__", 1, true) then
+                if not layouts[key] and not skipped[key] and not key:find("Default__", 1, true) then
                     local ok, e = pcall(attach, l)
-                    if ok then layouts[key] = e else log("map attach failed: " .. tostring(e)) end
+                    if ok then layouts[key] = e
+                    else skipped[key] = true end  -- e.g. a template copy with no widget tree: ignore it for good
                 end
             end
         end
