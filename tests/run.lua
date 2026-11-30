@@ -1,0 +1,101 @@
+-- Offline test of the whole mod against a fake game: lua tests/run.lua <repo root>
+-- Uses your real save (read-only). Puts Lily in Witch's Thicket 11 and checks the arrow,
+-- instant pickup detection and the map dots.
+local repo = arg and arg[1] or "."
+local stdout_print = print   -- the mock replaces print; keep the real one for results
+package.path = repo .. "/tests/?.lua;" .. package.path
+local Mock = require("mock_ue4ss")
+local obj = Mock.obj
+
+local DATA = dofile(repo .. "/Mods/EnderLiliesCompass/data/rooms.lua")
+-- test in the visited room with the most items still missing in your save
+local progress = dofile(repo .. "/Mods/EnderLiliesCompass/scripts/save.lua").poll()
+local ROOM, most = nil, 1
+for rid, room in pairs(DATA.rooms) do
+    local n = 0
+    for _, it in ipairs(room.items) do
+        if it.a:sub(1, 1) ~= "*" and not (progress.cleared[rid] and progress.cleared[rid][it.a]) then n = n + 1 end
+    end
+    if progress.opened[rid] and n > most then ROOM, most = rid, n end
+end
+stdout_print("test room: " .. tostring(ROOM) .. " with " .. most .. " missing")
+local r = DATA.rooms[ROOM]
+
+-- actors of the room, with their level instance as outer chain
+local level = obj({name = "PersistentLevel", outer = obj({name = r.level .. "_GAMEPLAY"})})
+local actors, cleared = {}, {}
+local function actor(name, y, z)
+    local a = obj({name = name, outer = level, loc = {X = 0, Y = y, Z = z}})
+    a.K2_GetActorLocation = function() return a.loc end
+    a.ClearableComponent = {
+        IsClearStatusChecked = function() return true end,
+        IsCleared = function() return cleared[name] == true end,
+    }
+    actors[#actors + 1] = a
+    return a
+end
+for _, it in ipairs(r.items) do actor(it.a, it.y, it.z) end
+for i, ex in ipairs(r.exits) do actor(ex.a, -4000 + i * 3000, 0) end
+local other = obj({name = "PersistentLevel", outer = obj({name = "Forest_10_GAMEPLAY"})})
+actors[#actors + 1] = obj({name = "BP_SCR_LV1M_2120_2", outer = other})   -- same name, other room: must be ignored
+
+local pawn = obj({name = "Lily"}); pawn.loc = {X = 0, Y = 6000, Z = -4900}
+pawn.K2_GetActorLocation = function() return pawn.loc end
+local pc = obj({name = "PC", Pawn = pawn})
+local engine = obj({name = "Engine"})
+engine.GameViewport = {GameInstance = {LocalPlayers = {{PlayerController = pc}}}}
+local loader = obj({name = "WorldLoaderSubsystem"})
+loader.GetCurrentGameMapID = function() return {ToString = function() return ROOM end} end
+
+local hud_root = Mock.widget("CanvasPanel")
+local hud = obj({name = "WBP_HUD_C", class = "WBP_HUD_C", WidgetTree = {RootWidget = hud_root}})
+hud.IsInViewport = function() return true end
+local map_root = Mock.widget("CanvasPanel")
+local map = obj({name = "MapLayout_Widget_C", class = "MapLayout_Widget_C", WidgetTree = {RootWidget = map_root},
+                 full = "MapLayout_Widget_C /Engine/Transient.GameEngine.MainMenu.MapLayout"})
+map.IsVisible = function() return true end
+
+local scene = {
+    first = {Engine = engine, WorldLoaderSubsystem = loader},
+    all = {Actor = actors, UserWidget = {hud}, MapLayout_Widget_C = {map}},
+    project = function(l) return 1720 + (l.Y - pawn.loc.Y) * 0.25, 720 - (l.Z - pawn.loc.Z) * 0.25 end,
+}
+Mock.install(scene)
+dofile(repo .. "/Mods/EnderLiliesCompass/scripts/main.lua")
+
+local function find_text(pred)
+    for _, w in ipairs(Mock.widgets) do if w.class == "TextBlock" and w.text and pred(w.text) then return w end end
+end
+local function check(cond, msg) stdout_print((cond and "PASS  " or "FAIL  ") .. msg); if not cond then FAILED = true end end
+
+Mock.tick(80)
+local label = find_text(function(t) return t:find("·") and t:find("m$") end)
+local status = find_text(function(t) return t:find("/" .. DATA.total, 1, true) end)
+stdout_print("status: " .. tostring(status and status.text))
+stdout_print("arrow label: " .. tostring(label and label.text))
+
+-- which item is the save still missing here?
+local missing_before = {}
+for _, it in ipairs(r.items) do missing_before[#missing_before + 1] = it.a end
+
+-- pick up whatever the arrow points at, then the arrow must move on without a save write
+local first = label and label.text
+local target_actor
+for _, it in ipairs(r.items) do if first and first:find(it.n, 1, true) then target_actor = it.a end end
+if target_actor then cleared[target_actor] = true end
+Mock.tick(10)
+local after = find_text(function(t) return t:find("·") and (t:find("m$") or t:find("Exit")) end)
+
+print = stdout_print
+for _, l in ipairs(Mock.logs) do print("log: " .. l:gsub("\n", "")) end
+local dots = 0
+for _, w in ipairs(Mock.widgets) do if w.class == "Image" and w.tex and w.tex.name:find("dot") and w.vis == 3 then dots = dots + 1 end end
+local arrow
+for _, w in ipairs(Mock.widgets) do if w.class == "Image" and w.tex and w.tex.name:find("arrow") then arrow = w end end
+print("after pickup: " .. tostring(after and after.text))
+check(status ~= nil, "status line shown")
+check(label ~= nil, "arrow label shown")
+check(arrow and arrow.vis == 3, "arrow visible")
+check(after and after.text ~= first, "arrow moved on after pickup (no save write needed)")
+check(dots > 50, "map dots drawn: " .. dots)
+if FAILED then os.exit(1) end
