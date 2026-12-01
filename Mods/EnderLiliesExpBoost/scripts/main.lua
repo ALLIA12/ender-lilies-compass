@@ -1,9 +1,11 @@
 -- Ender Lilies EXP Boost: multiplies the experience you earn.
 -- Uses the game's own EXP bonus (the one the EXP relics add to), so it stacks with them.
 -- F8 cycles the multiplier: 1000x -> 100x -> 10x -> 3x -> off -> 1000x ...
+-- F9 turns the boost off and back on (keeping the multiplier you picked).
 -- The current multiplier is shown on the HUD, top right.
 local MULTIPLIERS = {1000, 100, 10, 3, 1}
 local choice = 1                      -- start at 1000x; change to pick another default
+local enabled = true                  -- F9
 
 local function log(msg) print("[ExpBoost] " .. tostring(msg) .. "\n") end
 local function valid(o)
@@ -16,7 +18,8 @@ local generation = _G.ExpBoostGeneration
 
 local applied = {}                    -- [component address] = percent we added to it
 
-local function bonus_percent() return (MULTIPLIERS[choice] - 1) * 100 end
+local function multiplier() return enabled and MULTIPLIERS[choice] or 1 end
+local function bonus_percent() return (multiplier() - 1) * 100 end
 
 local function apply()
     local want = bonus_percent()
@@ -37,7 +40,7 @@ local function apply()
                     applied[key] = want
                     local total = "?"
                     pcall(function() total = tostring(comp:GetExpBonusPercent()) end)
-                    log(string.format("EXP x%d (game's total EXP bonus now %s%%)", MULTIPLIERS[choice], total))
+                    log(string.format("EXP x%d (game's total EXP bonus now %s%%)", multiplier(), total))
                 else
                     log("could not change the EXP bonus: " .. tostring(err))
                 end
@@ -99,9 +102,9 @@ local function update_label()
     local ok, vw = pcall(function() return layout:GetViewportSize(host).X / layout:GetViewportScale(host) end)
     if not ok or not vw or vw < 100 then vw = 1920 end
     if placed ~= vw then label_slot:SetPosition({X = vw - 50, Y = 278}) placed = vw end
-    local m = MULTIPLIERS[choice]
+    local m = multiplier()
     local s = m > 1 and string.format("EXP x%d", m) or "EXP boost off"
-    if os.clock() < flash_until then s = s .. "   (F8 to change)" end
+    if os.clock() < flash_until then s = s .. (enabled and "   (F8 to change, F9 off)" or "   (F9 to turn on)") end
     if s ~= shown_text then
         label:SetText(text(s))
         local c = m > 1 and {R = 1.0, G = 0.83, B = 0.3, A = 1} or {R = 0.6, G = 0.62, B = 0.68, A = 1}
@@ -115,7 +118,15 @@ end
 RegisterKeyBind(Key.F8, function()
     if generation ~= _G.ExpBoostGeneration then return end
     choice = choice % #MULTIPLIERS + 1
+    enabled = true
     flash_until = os.clock() + 3
+    ExecuteInGameThread(function() pcall(apply) pcall(update_label) end)
+end)
+RegisterKeyBind(Key.F9, function()
+    if generation ~= _G.ExpBoostGeneration then return end
+    enabled = not enabled
+    flash_until = os.clock() + 3
+    log(enabled and "EXP boost on" or "EXP boost off")
     ExecuteInGameThread(function() pcall(apply) pcall(update_label) end)
 end)
 
@@ -137,4 +148,4 @@ LoopAsync(250, function()
     end)
     return false
 end)
-log(string.format("loaded: EXP x%d, F8 to change", MULTIPLIERS[choice]))
+log(string.format("loaded: EXP x%d, F8 to change, F9 to turn off", MULTIPLIERS[choice]))
