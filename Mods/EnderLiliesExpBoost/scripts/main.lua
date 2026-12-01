@@ -1,8 +1,9 @@
 -- Ender Lilies EXP Boost: multiplies the experience you earn.
 -- Uses the game's own EXP bonus (the one the EXP relics add to), so it stacks with them.
--- F8 cycles the multiplier: 2x -> 3x -> 5x -> 10x -> off -> 2x ...
-local MULTIPLIERS = {2, 3, 5, 10, 1}
-local choice = 2                      -- start at 3x; change to pick another default
+-- F8 cycles the multiplier: 1000x -> 100x -> 10x -> 3x -> off -> 1000x ...
+-- The current multiplier is shown on the HUD, top right.
+local MULTIPLIERS = {1000, 100, 10, 3, 1}
+local choice = 1                      -- start at 1000x; change to pick another default
 
 local function log(msg) print("[ExpBoost] " .. tostring(msg) .. "\n") end
 local function valid(o)
@@ -45,18 +46,87 @@ local function apply()
     end
 end
 
+-- ------------------------------------------------------------------ HUD label
+-- A TextBlock in the game's HUD (WBP_PlayerUI's full-screen PlayerUIContainer), so it hides with it.
+
+local host, label, shown_text, textlib, tb_class
+local flash_until = 0
+
+local function text(s)
+    local ok, t = pcall(function() return FText(s) end)
+    if ok and t then return t end
+    if not valid(textlib) then textlib = StaticFindObject("/Script/Engine.Default__KismetTextLibrary") end
+    return textlib:Conv_StringToText(s)
+end
+
+local function attach()
+    for _, uw in ipairs(FindAllOf("WBP_PlayerUI_C") or {}) do
+        if not uw:GetFullName():find("Default__", 1, true) then
+            local ok, inview = pcall(function() return uw:IsInViewport() end)
+            local okc, cont = pcall(function() return uw.PlayerUIContainer end)
+            if ok and inview and okc and valid(cont) then
+                if not valid(tb_class) then tb_class = StaticFindObject("/Script/UMG.TextBlock") end
+                local tb = StaticConstructObject(tb_class, cont)
+                local slot = cont:AddChild(tb)
+                slot:SetAutoSize(true)
+                slot:SetAnchors({Minimum = {X = 1, Y = 0}, Maximum = {X = 1, Y = 0}})
+                slot:SetAlignment({X = 1, Y = 0})
+                slot:SetPosition({X = -36, Y = 56})   -- just under the compass status line
+                slot:SetZOrder(1001)
+                pcall(function() tb.Font.Size = 16 end)
+                pcall(function() tb:SetShadowOffset({X = 2, Y = 2}) end)
+                pcall(function() tb:SetShadowColorAndOpacity({R = 0, G = 0, B = 0, A = 0.9}) end)
+                tb:SetVisibility(3)
+                host, label, shown_text = uw, tb, nil
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function update_label()
+    if valid(host) then
+        local ok, inview = pcall(function() return host:IsInViewport() end)
+        if ok and not inview then host, label = nil, nil end
+    end
+    if not (valid(host) and valid(label)) then
+        if not attach() then return end
+    end
+    local m = MULTIPLIERS[choice]
+    local s = m > 1 and string.format("EXP x%d", m) or "EXP boost off"
+    if os.clock() < flash_until then s = s .. "   (F8 to change)" end
+    if s ~= shown_text then
+        label:SetText(text(s))
+        local c = m > 1 and {R = 1.0, G = 0.83, B = 0.3, A = 1} or {R = 0.6, G = 0.62, B = 0.68, A = 1}
+        label:SetColorAndOpacity({SpecifiedColor = c, ColorUseRule = 0})
+        shown_text = s
+    end
+end
+
+-- ------------------------------------------------------------------ input and loop
+
 RegisterKeyBind(Key.F8, function()
     if generation ~= _G.ExpBoostGeneration then return end
     choice = choice % #MULTIPLIERS + 1
-    ExecuteInGameThread(function() pcall(apply) end)
+    flash_until = os.clock() + 3
+    ExecuteInGameThread(function() pcall(apply) pcall(update_label) end)
 end)
 
 -- Re-apply whenever the player's stats component is (re)created: loading a save, respawning.
-LoopAsync(1000, function()
-    if generation ~= _G.ExpBoostGeneration then return true end
+local ticks = 0
+LoopAsync(250, function()
+    if generation ~= _G.ExpBoostGeneration then
+        ExecuteInGameThread(function() if valid(label) then pcall(function() label:SetVisibility(2) end) end end)
+        return true
+    end
     ExecuteInGameThread(function()
-        local ok, err = pcall(apply)
-        if not ok then log("error: " .. tostring(err)) end
+        ticks = ticks + 1
+        if ticks % 4 == 1 then
+            local ok, err = pcall(apply)
+            if not ok then log("error: " .. tostring(err)) end
+        end
+        pcall(update_label)
     end)
     return false
 end)

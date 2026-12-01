@@ -13,7 +13,7 @@ The list is the game's own: 337 completion items in 168 rooms, checked against t
 
 ## EXP Boost (optional, separate mod)
 
-`Mods/EnderLiliesExpBoost` multiplies the experience (Blight) you earn: **3x** by default, **F8** cycles 2x / 3x / 5x / 10x / off. It uses the game's own EXP bonus, the one the Bloodstained Ribbon (+15%) and Blightwreathed Blade (+30%) relics add to, so it stacks with them. Nothing is written to your save; delete the folder to go back to normal. Don't want it? Just don't copy that folder.
+`Mods/EnderLiliesExpBoost` multiplies the experience (Blight) you earn: **1000x** by default, **F8** cycles 1000x / 100x / 10x / 3x / off. The current setting is shown on the HUD, top right (`EXP x1000`). It uses the game's own EXP bonus, the one the Bloodstained Ribbon (+15%) and Blightwreathed Blade (+30%) relics add to, so it stacks with them. Nothing is written to your save; delete the folder to go back to normal. Don't want it? Just don't copy that folder.
 
 ## Install
 
