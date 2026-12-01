@@ -96,10 +96,10 @@ return function(root, DATA, St, log)
         w = {
             arrow = new_image("arrow", {64, 64}),
             ring = new_image("ring", {76, 76}),
-            label = new_text(18, {ax = 0, ay = 0, x = 0.5, y = 0.5}),
-            status = new_text(15, {ax = 1, ay = 0, x = 1, y = 0}),
+            label = new_text(18, {ax = 0, ay = 0, x = 0.5, y = 1}),
+            -- anchored top-left and placed from the real viewport size: right anchors don't work in this HUD
+            status = new_text(15, {ax = 0, ay = 0, x = 1, y = 0}),
         }
-        w.status.slot:SetPosition({X = -36, Y = 26})
         log("compass attached to " .. host:GetClass():GetFName():ToString())
         return true
     end
@@ -133,6 +133,17 @@ return function(root, DATA, St, log)
         return nil
     end
 
+    -- Size of the game view in widget units (what ProjectWorldLocationToWidgetPosition returns).
+    function H.viewport(ctx)
+        if not valid(layout) then layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary") end
+        local ok, vw, vh = pcall(function()
+            local size, scale = layout:GetViewportSize(ctx), layout:GetViewportScale(ctx)
+            return size.X / scale, size.Y / scale
+        end)
+        if ok and vw and vw > 100 then return vw, vh end
+        return 1920, 1080
+    end
+
     function H.update(show_all, show_arrow)
         tick = tick + 1
         if valid(host) and tick % 40 == 0 then  -- back at the title screen the HUD leaves the viewport
@@ -148,6 +159,8 @@ return function(root, DATA, St, log)
         local pawn, pc = St.pawn()
         if not show_all or not pawn or not St.room or not St.ready() then H.hide_all() return end
 
+        local vw, vh = H.viewport(pc)
+        place(w.status, vw - 50, 250)            -- right edge, just below the game's minimap
         local room = DATA.rooms[St.room]
         local area_name = room.area
         for _, a in ipairs(DATA.areas) do if a.id == room.area then area_name = a.name end end
@@ -165,7 +178,10 @@ return function(root, DATA, St, log)
         local px, py = project(pc, {X = p.X, Y = p.Y, Z = p.Z + 40})
         if not target or not target.loc or not px then
             hide(w.arrow) hide(w.ring)
-            if target then set_text(w.label, target.label, COLORS.Exit) place(w.label, px or 200, (py or 200) - 120) else hide(w.label) end
+            if target and px then
+                set_text(w.label, target.label, COLORS.Exit)
+                place(w.label, math.min(vw - 320, math.max(320, px)), py - 120)
+            else hide(w.label) end
             return
         end
         local tx, ty = project(pc, target.loc)
@@ -185,7 +201,8 @@ return function(root, DATA, St, log)
             place(w.ring, tx, ty)
         else hide(w.ring) end
         set_text(w.label, string.format("%s  ·  %dm", target.label, math.floor(target.dist + 0.5)), color)
-        place(w.label, ax + ux * 40, ay + uy * 40 + (math.abs(uy) < 0.5 and 34 or 0))
+        -- label above Lily's head, kept inside the screen so long names aren't cut off
+        place(w.label, math.min(vw - 320, math.max(320, px)), math.max(60, py - 120))
     end
 
     return H

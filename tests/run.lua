@@ -1,6 +1,7 @@
 -- Offline test of the whole mod against a fake game: lua tests/run.lua <repo root>
--- Uses your real save (read-only). Puts Lily in Witch's Thicket 11 and checks the arrow,
--- instant pickup detection and the map dots.
+-- Reads your real save (read-only) but forgets the test room's progress in memory, so it works at
+-- any point in a playthrough. Puts Lily in Twin Spires 14 and checks the arrow, instant pickup
+-- detection and the map dots.
 local repo = arg and arg[1] or "."
 local stdout_print = print   -- the mock replaces print; keep the real one for results
 package.path = repo .. "/tests/?.lua;" .. package.path
@@ -8,18 +9,23 @@ local Mock = require("mock_ue4ss")
 local obj = Mock.obj
 
 local DATA = dofile(repo .. "/Mods/EnderLiliesCompass/data/rooms.lua")
--- test in the visited room with the most items still missing in your save
-local progress = dofile(repo .. "/Mods/EnderLiliesCompass/scripts/save.lua").poll()
-local ROOM, most = nil, 1
-for rid, room in pairs(DATA.rooms) do
-    local n = 0
-    for _, it in ipairs(room.items) do
-        if it.a:sub(1, 1) ~= "*" and not (progress.cleared[rid] and progress.cleared[rid][it.a]) then n = n + 1 end
-    end
-    if progress.opened[rid] and n > most then ROOM, most = rid, n end
-end
-stdout_print("test room: " .. tostring(ROOM) .. " with " .. most .. " missing")
+local ROOM = "map_fort_14"      -- 4 completion items spread across the room
 local r = DATA.rooms[ROOM]
+
+-- the mod loads save.lua with dofile: hand it a save where the test room is visited but untouched
+local real_dofile = dofile
+dofile = function(path)
+    local m = real_dofile(path)
+    if path:find("save%.lua$") then
+        local poll = m.poll
+        m.poll = function()
+            local d = poll()
+            if d then d.cleared[ROOM] = nil; d.opened[ROOM] = true end
+            return d
+        end
+    end
+    return m
+end
 
 -- actors of the room, with their level instance as outer chain
 local level = obj({name = "PersistentLevel", outer = obj({name = r.level .. "_GAMEPLAY"})})
@@ -118,7 +124,10 @@ check(status ~= nil, "status line shown")
 check(label ~= nil, "arrow label shown")
 check(arrow and arrow.vis == 3, "arrow visible")
 check(after and after.text ~= first, "[" .. MODE .. "] arrow moved on after pickup (no save write needed)")
-check(dots > 50, "map dots drawn: " .. dots)
+Mock.tick(20)   -- the status line refreshes every 10 ticks
+local status_after = find_text(function(t) return t:find("/" .. DATA.total, 1, true) end)
+local got = status_after and tonumber(status_after.text:match("(%d+)/" .. DATA.total))
+check(got and dots == DATA.total - got, "one map dot per missing item: " .. dots .. " dots, " .. tostring(got and DATA.total - got) .. " missing")
 local picks = 0
 for _, l in ipairs(Mock.logs) do if l:find("picked up", 1, true) then picks = picks + 1 end end
 check(picks == 1, "exactly one item marked for one pickup (got " .. picks .. ")")

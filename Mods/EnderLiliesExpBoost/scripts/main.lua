@@ -49,7 +49,7 @@ end
 -- ------------------------------------------------------------------ HUD label
 -- A TextBlock in the game's HUD (WBP_PlayerUI's full-screen PlayerUIContainer), so it hides with it.
 
-local host, label, shown_text, textlib, tb_class
+local host, label, shown_text, textlib, tb_class, label_slot, placed, layout
 local flash_until = 0
 
 local function text(s)
@@ -69,15 +69,16 @@ local function attach()
                 local tb = StaticConstructObject(tb_class, cont)
                 local slot = cont:AddChild(tb)
                 slot:SetAutoSize(true)
-                slot:SetAnchors({Minimum = {X = 1, Y = 0}, Maximum = {X = 1, Y = 0}})
+                -- top-left anchor + position from the viewport size: right anchors don't work in this HUD
+                slot:SetAnchors({Minimum = {X = 0, Y = 0}, Maximum = {X = 0, Y = 0}})
                 slot:SetAlignment({X = 1, Y = 0})
-                slot:SetPosition({X = -36, Y = 56})   -- just under the compass status line
                 slot:SetZOrder(1001)
                 pcall(function() tb.Font.Size = 16 end)
                 pcall(function() tb:SetShadowOffset({X = 2, Y = 2}) end)
                 pcall(function() tb:SetShadowColorAndOpacity({R = 0, G = 0, B = 0, A = 0.9}) end)
                 tb:SetVisibility(3)
-                host, label, shown_text = uw, tb, nil
+                host, label, shown_text, label_slot, placed = uw, tb, nil, slot, nil
+                log("EXP label attached to the HUD")
                 return true
             end
         end
@@ -93,6 +94,11 @@ local function update_label()
     if not (valid(host) and valid(label)) then
         if not attach() then return end
     end
+    -- right edge of the screen, under the game's minimap and the compass status line
+    if not valid(layout) then layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary") end
+    local ok, vw = pcall(function() return layout:GetViewportSize(host).X / layout:GetViewportScale(host) end)
+    if not ok or not vw or vw < 100 then vw = 1920 end
+    if placed ~= vw then label_slot:SetPosition({X = vw - 50, Y = 278}) placed = vw end
     local m = MULTIPLIERS[choice]
     local s = m > 1 and string.format("EXP x%d", m) or "EXP boost off"
     if os.clock() < flash_until then s = s .. "   (F8 to change)" end
@@ -114,7 +120,7 @@ RegisterKeyBind(Key.F8, function()
 end)
 
 -- Re-apply whenever the player's stats component is (re)created: loading a save, respawning.
-local ticks = 0
+local ticks, last_label_err = 0, nil
 LoopAsync(250, function()
     if generation ~= _G.ExpBoostGeneration then
         ExecuteInGameThread(function() if valid(label) then pcall(function() label:SetVisibility(2) end) end end)
@@ -126,7 +132,8 @@ LoopAsync(250, function()
             local ok, err = pcall(apply)
             if not ok then log("error: " .. tostring(err)) end
         end
-        pcall(update_label)
+        local ok, err = pcall(update_label)
+        if not ok and err ~= last_label_err then log("label: " .. tostring(err)) last_label_err = err end
     end)
     return false
 end)
