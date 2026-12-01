@@ -11,6 +11,10 @@ Colours: blue Findings, purple Blight, gold Amulet fragments, green Relics, cyan
 
 The list is the game's own: 337 completion items in 168 rooms, checked against the per-room completion counts in the game's data. Progress is read from your save (read-only, never written). The game only writes pickups to the save when you leave a room, so the room you're in is watched live: an item counts as taken the moment it reports cleared, switches off, disappears, or the game's own room-completion counter goes up (then it's the missing item Lily is standing at). If the save doesn't confirm a live pickup after you leave, the item comes back.
 
+## EXP Boost (optional, separate mod)
+
+`Mods/EnderLiliesExpBoost` multiplies the experience (Blight) you earn: **3x** by default, **F8** cycles 2x / 3x / 5x / 10x / off. It uses the game's own EXP bonus, the one the Bloodstained Ribbon (+15%) and Blightwreathed Blade (+30%) relics add to, so it stacks with them. Nothing is written to your save; delete the folder to go back to normal. Don't want it? Just don't copy that folder.
+
 ## Install
 
 1. Install [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases) v3.0.1 into `ENDER LILIES\EnderLilies\Binaries\Win64` (`dwmapi.dll` and `UE4SS.dll` next to `EnderLiliesSteam-Win64-Shipping.exe`). Setting `GuiConsoleEnabled = 0` in `UE4SS-settings.ini` hides UE4SS's debug window.
