@@ -47,16 +47,24 @@ return function(DATA, save, log)
     -- Item and exit actors of the current room (rooms stream in as level instances).
     local function scan(room)
         local r = DATA.rooms[room]
-        local want = {}
-        for _, it in ipairs(r.items) do want[it.a] = true end
+        local want, prefixes = {}, {}
+        for _, it in ipairs(r.items) do
+            if it.a:sub(1, 1) == "*" then prefixes[#prefixes + 1] = it.a else want[it.a] = true end
+        end
         for _, ex in ipairs(r.exits) do want[ex.a] = true end
         local prefix = r.level .. "_"
         local found, n = {}, 0
         for _, a in ipairs(FindAllOf("Actor") or {}) do
             local ok, name = pcall(function() return a:GetFName():ToString() end)
-            if ok and want[name] then
+            local key = ok and want[name] and name or nil
+            if ok and not key then
+                for _, p in ipairs(prefixes) do
+                    if name:sub(1, #p - 1) == p:sub(2) then key = p end
+                end
+            end
+            if key then
                 local okl, lv = pcall(function() return a:GetOuter():GetOuter():GetFName():ToString() end)
-                if okl and lv:sub(1, #prefix) == prefix then found[name] = a; n = n + 1 end
+                if okl and lv:sub(1, #prefix) == prefix then found[key] = a; n = n + 1 end
             end
         end
         for name, a in pairs(found) do live[name] = a end
@@ -67,28 +75,24 @@ return function(DATA, save, log)
 
     -- ------------------------------------------------------------------ cleared?
 
+    -- An actor name starting with '*' is a prefix: the item is spawned at runtime under a generated
+    -- name (the Luminant Aegis Curio in White Parish 13), so any cleared actor with that prefix counts.
+    local function in_set(set, actor)
+        if not set then return false end
+        if actor:sub(1, 1) ~= "*" then return set[actor] ~= nil and set[actor] ~= false end
+        local prefix = actor:sub(2)
+        for name in pairs(set) do
+            if name:sub(1, #prefix) == prefix then return true end
+        end
+        return false
+    end
+
     function St.cleared_saved(room, actor)
         if session[room] and session[room][actor] then return true end
-        local c = progress and progress.cleared[room]
-        return c ~= nil and c[actor] == true
+        return in_set(progress and progress.cleared[room], actor)
     end
 
-    local function placed_tablets_cleared()
-        local n = 0
-        for rid, r in pairs(DATA.rooms) do
-            for _, it in ipairs(r.items) do
-                if it.k == "Tablet" and it.a ~= "*FinalPassiveSpawn" and St.cleared_saved(rid, it.a) then n = n + 1 end
-            end
-        end
-        return n
-    end
-
-    function St.is_cleared(room, it)
-        if it.a == "*FinalPassiveSpawn" then
-            return progress ~= nil and progress.tablets > placed_tablets_cleared()
-        end
-        return St.cleared_saved(room, it.a)
-    end
+    function St.is_cleared(room, it) return St.cleared_saved(room, it.a) end
 
     function St.missing(room)
         local out = {}

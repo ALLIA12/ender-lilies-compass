@@ -510,7 +510,7 @@ rooms = {
     rect = {120, 1185, 80, 35}, bounds = {-5810, -80, -1410, 1320},
     items = {
       {a = "BP_Interactable_Item_Tip4", k = "Finding", n = "#68 Restoring the Aegis Curio", y = -4430, z = 209},
-      {a = "*FinalPassiveSpawn", k = "Tablet", n = "Stone Tablet Fragment (appears later)", y = -2295, z = 233},
+      {a = "*BP_Interactable_Passive_final", k = "Relic", n = "Luminant Aegis Curio (appears later)", y = -2295, z = 233},
     },
     exits = {{a = "BP_WorldTravelVolume5", to = "map_church_12"},},
   },

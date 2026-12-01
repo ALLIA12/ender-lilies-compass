@@ -167,9 +167,13 @@ return function(root, DATA, St, log)
         if tick % 10 == 1 or not w.status.text then
             local got, total, area_left = St.counts(room.area)
             local here = #St.missing(St.room)
-            set_text(w.status, string.format("%s  ·  %s  ·  %d left in area  ·  %d/%d (%.1f%%)", area_name,
-                here > 0 and (here .. " left in this room") or "room done", area_left, got, total, 100 * got / total),
-                {0.93, 0.91, 0.88})
+            if got == total then
+                set_text(w.status, string.format("All %d items collected  ·  100%%", total), {1.0, 0.83, 0.3})
+            else
+                set_text(w.status, string.format("%s  ·  %s  ·  %d left in area  ·  %d/%d (%.1f%%)", area_name,
+                    here > 0 and (here .. " left in this room") or "room done", area_left, got, total, 100 * got / total),
+                    {0.93, 0.91, 0.88})
+            end
         end
 
         if not show_arrow then hide(w.arrow) hide(w.ring) hide(w.label) return end

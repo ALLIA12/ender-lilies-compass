@@ -231,10 +231,12 @@ def main():
             for a in actors:
                 if a['clearable'] and (a['name'] == 'Boss' or a['name'].startswith('BP_e5010_')):
                     items.append({'a': a['name'], 'k': 'Boss', 'n': 'Boss', 'loc': a['loc']})
-        if mid == 'map_church_13' and len(items) < count:  # tablet fragment spawned by a condition
+        if mid == 'map_church_13' and len(items) < count:
+            # the Luminant Aegis Curio: spawned at runtime once its conditions are met, saved under a generated
+            # name like BP_Interactable_Passive_final_C_2147324575. A leading '*' means "any actor with this prefix".
             sp = next(a for a in actors if a['name'].startswith('BP_ConditionedActorSpawner_FinalPassive'))
-            items.append({'a': '*FinalPassiveSpawn', 'k': 'Tablet', 'n': rowname['i_FinalPassivePart_Up'] + ' (appears later)',
-                          'loc': sp['loc']})
+            items.append({'a': '*BP_Interactable_Passive_final', 'k': 'Relic',
+                          'n': rowname['i_passive_flag_ending_c'] + ' (appears later)', 'loc': sp['loc']})
         assert len(items) == count, f'{mid}: found {len(items)} completion items, game says {count}'
         area = re.sub(r'_\d+$', '', r['AreaData']['RowName'].replace('area_other_', 'area_'))
         exits = [{'a': a['name'], 'to': a['extra']['GameMapToLoad']['RowName']} for a in actors

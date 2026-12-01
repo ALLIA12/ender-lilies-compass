@@ -1,5 +1,5 @@
 -- Read-only parser for Ender Lilies saves (Unreal GVAS). Never writes anything.
--- Returns what the compass needs: cleared actors per room, opened rooms, inventory item ids.
+-- Returns what the compass needs: cleared actors per room and opened rooms.
 local S = {}
 
 local unpack = string.unpack
@@ -109,12 +109,8 @@ function S.parse(s)
     end
     local opened = {}
     for _, m in ipairs(player.OpenedGameMapIDs or {}) do opened[m] = true end
-    local tablets = 0
-    for _, id in ipairs(player.Inventory and player.Inventory.ItemParameters or {}) do
-        if id == "i_FinalPassivePart_Up" then tablets = tablets + 1 end
-    end
     local playtime = gm.GameStats and gm.GameStats.PlayTime or 0
-    return {cleared = cleared, opened = opened, tablets = tablets, playtime = playtime}
+    return {cleared = cleared, opened = opened, playtime = playtime}
 end
 
 -- The save of the slot being played: the one that changed most recently this session,

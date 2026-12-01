@@ -7,7 +7,7 @@ Points you to every item you still need for 100% in ENDER LILIES: Quietus of the
 - **Status line:** items left in this room and area, and your overall count (e.g. `142/337`).
 - **F6:** show/hide the arrow, **F7:** show/hide everything.
 
-Colours: blue Findings, purple Blight, gold Amulet fragments, green Relics, cyan Chains of Sorcery, pink Priestess' wishes, red elite enemies and bosses, white Stone Tablet fragments.
+Colours: blue Findings, purple Blight, gold Amulet fragments, green Relics, cyan Chains of Sorcery, pink Priestess' wishes, red elite enemies and bosses, white Stone Tablet fragments. At 100% the status line turns gold.
 
 The list is the game's own: 337 completion items in 168 rooms, checked against the per-room completion counts in the game's data. Progress is read from your save (read-only, never written). The game only writes pickups to the save when you leave a room, so the room you're in is watched live: an item counts as taken the moment it reports cleared, switches off, disappears, or the game's own room-completion counter goes up (then it's the missing item Lily is standing at). If the save doesn't confirm a live pickup after you leave, the item comes back.
 
@@ -26,7 +26,7 @@ To remove it, delete `Mods\EnderLiliesCompass` (and UE4SS, if nothing else uses 
 ## Notes
 
 - The save has no "current room", so the mod asks the game (`WorldLoaderSubsystem.GetCurrentGameMapID`). Rooms you've left are read from the save, which the game writes on every room change.
-- One Stone Tablet fragment (White Parish 13) only spawns later in the game; it's counted from your inventory.
+- The Luminant Aegis Curio in White Parish 13 only spawns once its conditions are met, and the game saves it under a generated name (`BP_Interactable_Passive_final_C_<number>`); any actor with that prefix counts.
 - Not filtered by abilities: items behind double jump, swimming and so on are still shown. The game data doesn't say which ability an item needs.
 - `UE4SS.log` in `Win64` has the mod's messages (lines starting with `[LiliesCompass]`).
 
